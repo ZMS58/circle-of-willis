@@ -39,6 +39,45 @@ button:focus-visible{outline:2px solid #8fb4ff;outline-offset:2px}
 #hint{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--mut)}
 @media(max-width:700px){#legend{display:none}#info{bottom:10px}}
 </style>
+<style id="mobile-layout-fix">
+#wrap{z-index:0}
+#labels{position:fixed;inset:0;z-index:2;pointer-events:none}
+.lbl{z-index:2;pointer-events:auto}
+header{z-index:4}
+#info{z-index:5}
+#legend{z-index:4}
+#iToggle{display:none}
+@media (max-width:760px),(max-height:540px) and (orientation:landscape){
+  header{top:calc(env(safe-area-inset-top,0px) + 8px);inset-inline:12px;padding:0;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:7px}
+  h1{font-size:clamp(20px,5vw,24px);line-height:1.12}
+  h1 small{font-size:12px;margin-top:3px}
+  #ctl{width:100%;gap:6px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;align-items:center;justify-content:flex-start;padding:0 2px 5px;scrollbar-width:none;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;touch-action:pan-x}
+  #ctl::-webkit-scrollbar{display:none}
+  #ctl button{flex:0 0 auto;font-size:12px;min-height:36px;padding:7px 9px;white-space:nowrap}
+  #wrap{top:var(--scene-top,108px);bottom:var(--scene-bottom,72px);left:0;right:0;width:100%;height:auto}
+  #info{left:10px;right:10px;inset-inline-start:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 8px);width:auto;padding:10px 12px;max-height:min(36dvh,300px);overflow:hidden;border-radius:14px}
+  #info.collapsed{max-height:52px}
+  #info.expanded{max-height:min(36dvh,300px)}
+  #info h2{font-size:17px;line-height:1.2;margin:0;padding-right:64px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #info .en{font-size:12px;margin:4px 0 0;display:none}
+  #info.expanded .en{display:block}
+  #info p{display:none;margin:8px 0 0;max-height:22dvh;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  #info.expanded p{display:block}
+  #iToggle{display:block;position:absolute;top:9px;right:9px;min-height:30px;font-size:12px;padding:4px 8px;z-index:2}
+}
+@media (max-height:540px) and (orientation:landscape){
+  header{top:8px;inset-inline:12px;flex-direction:row;align-items:center;gap:12px}
+  h1{flex:0 0 auto;font-size:17px;line-height:1}
+  h1 small{display:none}
+  #ctl{flex:1;width:auto;min-width:0;height:40px}
+  #ctl button{font-size:11px;min-height:34px;padding:6px 8px}
+  #info{left:auto;right:10px;width:min(34vw,300px);max-height:none;padding:10px}
+  #info.collapsed{max-height:52px}
+  #info.expanded{max-height:none}
+  #info.expanded p{max-height:calc(100dvh - 150px);overflow:auto}
+  #wrap{width:auto}
+}
+</style>
 <div id="wrap"></div>
 <div id="labels" aria-label="Vessel labels"></div>
 <div id="hint">Loading model…</div>
@@ -156,6 +195,14 @@ for(const v of VESSELS){
   v.mid=curve.getPoint(.55);v.mat=mat;
 }
 
+group.updateMatrixWorld(true);
+const fitPoints=[];
+for(const mesh of group.children){
+  const pos=mesh.geometry?.attributes?.position;if(!pos)continue;
+  const step=Math.max(1,Math.floor(pos.count/500));
+  for(let i=0;i<pos.count;i+=step)fitPoints.push(mesh.localToWorld(new THREE.Vector3().fromBufferAttribute(pos,i)));
+}
+
 const brainMat=new THREE.MeshStandardMaterial({color:0xf2c4c4,transparent:true,opacity:.12,depthWrite:false,roughness:.9});
 const brain=new THREE.Group();
 const hemi=new THREE.Mesh(new THREE.SphereGeometry(1,48,32),brainMat);hemi.scale.set(6.6,4.6,8.2);hemi.position.set(0,3.6,-0.6);brain.add(hemi);
@@ -178,7 +225,26 @@ const labels=LBL.map(([k,s,p])=>{
 });
 
 let showL=true,ringOnly=false,selected=null;
+const isCompact=()=>matchMedia('(max-width:760px),(max-height:540px) and (orientation:landscape)').matches;
+const isLandscapeCompact=()=>innerWidth>innerHeight&&innerHeight<=540;
 const $=i=>document.getElementById(i);
+const infoToggle=document.createElement('button');
+infoToggle.id='iToggle';infoToggle.type='button';infoToggle.textContent='Details';infoToggle.setAttribute('aria-label','Show vessel details');infoToggle.setAttribute('aria-expanded','false');
+$('info').prepend(infoToggle);
+function setInfoExpanded(expanded){
+  const panel=$('info');
+  if(isCompact()){
+    panel.classList.toggle('expanded',expanded);panel.classList.toggle('collapsed',!expanded);
+    infoToggle.textContent=expanded?'Hide':'Details';
+    infoToggle.setAttribute('aria-label',expanded?'Collapse vessel details':'Show vessel details');
+    infoToggle.setAttribute('aria-expanded',String(expanded));
+    requestAnimationFrame(()=>resize(true));
+  }else{
+    panel.classList.remove('expanded','collapsed');
+    infoToggle.setAttribute('aria-expanded','true');
+  }
+}
+infoToggle.addEventListener('click',()=>setInfoExpanded($('info').classList.contains('collapsed')));
 const tog=(b,v)=>b.setAttribute('aria-pressed',v);
 function paint(){
   for(const v of VESSELS){
@@ -190,21 +256,52 @@ function paint(){
   }
   for(const l of labels)l.el.style.display=showL?'':'none';
 }
-function showCOW(){const d=INFO.COW;$('iName').textContent=d.name;$('iEn').textContent=d.abbr;$('iTxt').textContent=d.t;$('iDot').style.background='#ffd166';}
+function showCOW(){const d=INFO.COW;$('iName').textContent=d.name;$('iEn').textContent=d.abbr;$('iTxt').textContent=d.t;$('iDot').style.background='#ffd166';setInfoExpanded(false);}
 function select(k){
   selected=k;const d=INFO[k];
   $('iName').textContent=d.name;$('iEn').textContent=d.abbr;$('iTxt').textContent=d.t;
   $('iDot').style.background='#'+d.c.toString(16).padStart(6,'0');
-  paint();
+  paint();if(isCompact())setInfoExpanded(true);
 }
 $('bLbl').onclick=e=>{showL=!showL;tog(e.currentTarget,showL);paint()};
-$('bBrain').onclick=e=>{brain.visible=!brain.visible;tog(e.currentTarget,brain.visible)};
+$('bBrain').onclick=e=>{brain.visible=!brain.visible;tog(e.currentTarget,brain.visible);fitCamera()};
 $('bRing').onclick=e=>{ringOnly=!ringOnly;tog(e.currentTarget,ringOnly);paint()};
 $('bRot').onclick=e=>{controls.autoRotate=!controls.autoRotate;tog(e.currentTarget,controls.autoRotate)};
-const home=()=>{cam.position.set(14,9,16);controls.target.set(0,0,0);};
+function fitCamera(directionOverride){
+  const box=new THREE.Box3().setFromObject(group);
+  if(brain.visible)box.expandByObject(brain);
+  const center=box.getCenter(new THREE.Vector3());
+  let direction=directionOverride?directionOverride.clone():cam.position.clone().sub(controls.target);
+  if(direction.lengthSq()<1e-6)direction.set(14,9,16);
+  direction.normalize();
+  const worldUp=new THREE.Vector3(0,1,0);
+  let right=new THREE.Vector3().crossVectors(worldUp,direction).normalize();
+  if(right.lengthSq()<1e-6)right.set(1,0,0);
+  const up=new THREE.Vector3().crossVectors(direction,right).normalize();
+  const tanV=Math.tan(THREE.MathUtils.degToRad(cam.fov)/2);
+  const tanH=tanV*Math.max(1,wrap.clientWidth)/Math.max(1,wrap.clientHeight);
+  let distance=0;
+  for(const point of fitPoints){
+    const v=point.clone().sub(center),depth=v.dot(direction);
+    distance=Math.max(distance,depth+Math.abs(v.dot(right))/tanH,depth+Math.abs(v.dot(up))/tanV);
+  }
+  if(brain.visible){
+    const brainBox=new THREE.Box3().setFromObject(brain);
+    for(const x of [brainBox.min.x,brainBox.max.x])for(const y of [brainBox.min.y,brainBox.max.y])for(const z of [brainBox.min.z,brainBox.max.z]){
+      const v=new THREE.Vector3(x,y,z).sub(center),depth=v.dot(direction);
+      distance=Math.max(distance,depth+Math.abs(v.dot(right))/tanH,depth+Math.abs(v.dot(up))/tanV);
+    }
+  }
+  distance=distance*1.16+0.25;
+  controls.target.copy(center);
+  cam.position.copy(center).addScaledVector(direction,distance);
+  controls.minDistance=Math.max(4,distance*0.45);controls.maxDistance=Math.max(45,distance*3.5);
+  controls.update();
+}
+const home=()=>{controls.target.set(0,0,0);cam.position.set(14,9,16);fitCamera(new THREE.Vector3(14,9,16));};
 $('bReset').onclick=()=>{home();selected=null;ringOnly=false;tog($('bRing'),false);paint();
   showCOW();};
-$('bBottom').onclick=()=>{controls.autoRotate=false;tog($('bRot'),false);cam.position.set(0,-20,1.5);controls.target.set(0,0,0);};
+$('bBottom').onclick=()=>{controls.autoRotate=false;tog($('bRot'),false);controls.target.set(0,0,0);cam.position.set(0,-20,1.5);fitCamera(new THREE.Vector3(0,-20,1.5));};
 if(matchMedia('(prefers-reduced-motion: reduce)').matches){controls.autoRotate=false;tog($('bRot'),false)}
 
 const ray=new THREE.Raycaster(),mouse=new THREE.Vector2();let down=null;
@@ -218,17 +315,41 @@ renderer.domElement.addEventListener('pointerup',e=>{
   if(hit)select(hit.object.userData.k);
 });
 
-function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h);cam.aspect=w/h;
-  cam.fov=w<700?55:40;cam.updateProjectionMatrix();}
-addEventListener('resize',resize);resize();home();paint();showCOW();
+function resize(fit=true){
+  const compact=isCompact(),panel=$('info');
+  if(compact){
+    const headBottom=document.querySelector('header').getBoundingClientRect().bottom;
+    if(isLandscapeCompact()){
+      panel.style.left='auto';panel.style.right='10px';panel.style.width='min(34vw,300px)';panel.style.bottom='8px';
+      panel.style.top=panel.classList.contains('expanded')?Math.ceil(headBottom+8)+'px':'auto';
+      wrap.style.top=Math.max(0,Math.ceil(headBottom+8))+'px';wrap.style.bottom='8px';wrap.style.left='0px';
+      wrap.style.right=Math.ceil(panel.getBoundingClientRect().width+18)+'px';
+    }else{
+      panel.style.top='';panel.style.left='';panel.style.right='';panel.style.width='';panel.style.bottom='';
+      const cardTop=panel.getBoundingClientRect().top;
+      wrap.style.top=Math.max(0,Math.ceil(headBottom+8))+'px';wrap.style.bottom=Math.max(0,Math.ceil(innerHeight-cardTop+8))+'px';
+      wrap.style.left='0px';wrap.style.right='0px';
+    }
+  }else{
+    panel.style.top='';panel.style.left='';panel.style.right='';panel.style.width='';panel.style.bottom='';
+    wrap.style.top='0px';wrap.style.bottom='0px';wrap.style.left='0px';wrap.style.right='0px';
+  }
+  const rect=wrap.getBoundingClientRect(),w=Math.max(1,rect.width),h=Math.max(1,rect.height);
+  renderer.setSize(w,h);cam.aspect=w/h;cam.fov=compact?42:40;cam.updateProjectionMatrix();
+  if(fit)fitCamera();
+}
+addEventListener('resize',()=>resize(true));
+addEventListener('orientationchange',()=>setTimeout(()=>resize(true),120));
+resize(false);home();paint();showCOW();
 
 const tmp=new THREE.Vector3();
 function loop(){
   requestAnimationFrame(loop);controls.update();renderer.render(scene,cam);
-  if(showL){for(const l of labels){tmp.copy(l.pos).project(cam);
-    const vis=tmp.z<1&&(!ringOnly||VESSELS.some(v=>v.k===l.k&&v.ring));
+  if(showL){const r=wrap.getBoundingClientRect();for(const l of labels){tmp.copy(l.pos).project(cam);
+    const inside=tmp.x>-1&&tmp.x<1&&tmp.y>-1&&tmp.y<1&&tmp.z>-1&&tmp.z<1;
+    const vis=inside&&(!ringOnly||VESSELS.some(v=>v.k===l.k&&v.ring));
     l.el.style.display=vis?'':'none';
-    l.el.style.left=((tmp.x+1)/2*innerWidth)+'px';l.el.style.top=((1-tmp.y)/2*innerHeight)+'px';}}
+    if(vis){l.el.style.left=(r.left+(tmp.x+1)/2*r.width)+'px';l.el.style.top=(r.top+(1-tmp.y)/2*r.height)+'px';}}}
 }
 loop();
 }
