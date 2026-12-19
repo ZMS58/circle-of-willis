@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Circle of Willis 3D</title>
+<meta name="claude:search" content="Interactive 3D model of the Circle of Willis, the arterial ring at the base of the brain. Rotate, zoom and click each artery (ICA, MCA, ACA, AComm, PComm, PCA, basilar, vertebral, cerebellar, pontine, labyrinthine, spinal and choroidal branches) to see its name and what it supplies. Dark anatomy-viewer style with color-coded vessels and English labels.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0f1a;--ink:#eef1f7;--mut:#9aa4b8;--card:#141a2a;--line:#26304a;--acc:#ff5a5f}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#wrap{position:fixed;inset:0}
+canvas{display:block;touch-action:none}
+header{position:fixed;top:0;inset-inline:0;padding:14px 18px;pointer-events:none;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:clamp(22px,4vw,34px);line-height:1.1}
+h1 small{display:block;font:600 14px Inter,sans-serif;color:var(--mut);margin-top:4px}
+#ctl{display:flex;gap:6px;flex-wrap:wrap;pointer-events:auto;align-items:flex-start}
+button{font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:40px;cursor:pointer}
+button[aria-pressed=true]{background:#2a3350;border-color:#5b6b99}
+button:focus-visible{outline:2px solid #8fb4ff;outline-offset:2px}
+#info{position:fixed;bottom:14px;inset-inline-start:14px;width:min(360px,calc(100% - 28px));background:rgba(20,26,42,.94);border:1px solid var(--line);border-radius:14px;padding:14px 16px;backdrop-filter:blur(6px)}
+#info h2{margin:0 0 2px;font-size:20px;display:flex;align-items:center;gap:8px}
+#info .en{font:600 13px Inter,sans-serif;color:var(--mut);margin-bottom:8px}
+#info p{margin:0 0 6px;max-height:38vh;overflow-y:auto}
+#info .dot{width:12px;height:12px;border-radius:50%;flex:none}
+#legend{position:fixed;bottom:14px;inset-inline-end:14px;background:rgba(20,26,42,.85);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px}
+#legend div{display:flex;align-items:center;gap:8px}
+#legend i{width:12px;height:12px;border-radius:50%;display:inline-block}
+.lbl{position:fixed;transform:translate(-50%,-50%);font:600 11px Inter,sans-serif;color:#fff;background:rgba(0,0,0,.55);padding:2px 6px;border-radius:6px;white-space:nowrap;cursor:pointer;border:0;min-height:0}
+.lbl:hover{background:rgba(0,0,0,.85)}
+#iTxt{white-space:pre-line}
+#hint{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--mut)}
+@media(max-width:700px){#legend{display:none}#info{bottom:10px}}
+</style>
+<div id="wrap"></div>
+<div id="labels" aria-label="Vessel labels"></div>
+<div id="hint">Loading model…</div>
+<header>
+  <h1>Circle of Willis<small>Arterial ring at the base of the brain</small></h1>
+  <div id="ctl">
+    <button id="bLbl" aria-pressed="true">Labels</button>
+    <button id="bBrain" aria-pressed="false">Brain</button>
+    <button id="bRing" aria-pressed="false">Ring only</button>
+    <button id="bRot" aria-pressed="true">Auto-rotate</button>
+    <button id="bBottom">Inferior view</button>
+    <button id="bReset">Reset</button>
+  </div>
+</header>
+<aside id="info">
+  <h2><span class="dot" id="iDot" style="background:#ff5a5f"></span><span id="iName">Circle of Willis</span></h2>
+  <div class="en" id="iEn">Circulus arteriosus</div>
+  <p id="iTxt"></p>
+</aside>
+<div id="legend">
+  <div><i style="background:#e63946"></i>Anterior circulation (Carotid)</div>
+  <div><i style="background:#ff8c1a"></i>Posterior circulation (Vertebrobasilar)</div>
+  <div><i style="background:#ffd166"></i>Communicating arteries</div>
+  <div><i style="background:#8d99ae"></i>Branches</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const RED=0xe63946,BLUE=0xff8c1a,YEL=0xffd166,GRY=0x8d99ae;
+// coordinates: x = patient's left(+)/right(-), y = up, z = anterior(+)
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+const both=(f)=>[f(1),f(-1)];
+
+const INFO={
+ ICA:{name:'Internal Carotid Artery',abbr:'ICA',c:RED,t:'Arises from the common carotid, enters the skull through the carotid canal and forms the carotid siphon. Trunk of the anterior circulation; forms part of the circle of Willis on each side and ends by dividing into the ACA and MCA. Branches shown: ophthalmic, posterior communicating and anterior choroidal arteries.'},
+ MCA:{name:'Middle Cerebral Artery',abbr:'MCA',c:RED,t:'The larger terminal branch of the ICA, running in the lateral sulcus. Supplies most of the lateral surface of the cerebral hemisphere. Its central (lenticulostriate) branches supply the internal capsule and basal ganglia.'},
+ ACA:{name:'Anterior Cerebral Artery',abbr:'ACA',c:RED,t:'Terminal branch of the ICA. Together with the anterior communicating artery it forms the circle of Willis anteriorly. A1 segment lies before the AComm, A2 after it; curves around the corpus callosum to supply the medial surface of the frontal and parietal lobes.'},
+ AComm:{name:'Anterior Communicating Artery',abbr:'AComm',c:YEL,t:'Short vessel joining the right and left anterior cerebral arteries. Forms the circle of Willis anteriorly (with the ACAs).'},
+ PComm:{name:'Posterior Communicating Artery',abbr:'PComm',c:YEL,t:'Connects the ICA to the posterior cerebral artery on each side. Forms the circle of Willis laterally, linking the carotid and vertebro-basilar systems.'},
+ PCA:{name:'Posterior Cerebral Artery',abbr:'PCA',c:BLUE,t:'Terminal branch of the basilar artery (forms the circle posteriorly). Curves around the cerebral peduncle to the medial surface below the splenium of the corpus callosum, then passes in the precalcarine sulcus. Supplies mainly the inferior surface of the cerebrum.'},
+ BA:{name:'Basilar Artery',abbr:'Basilar',c:BLUE,t:'Formed by the union of the two vertebral arteries at the lower border of the pons. Ascends in the midline on the ventral surface of the pons and, at its upper border, terminates by dividing into the right and left posterior cerebral arteries.\nBranches:\n1. Pontine branches → pons\n2. Anterior inferior cerebellar artery\n3. Internal auditory (labyrinthine) artery\n4. Superior cerebellar artery\n5. Posterior cerebral artery'},
+ VA:{name:'Vertebral Artery',abbr:'Vertebral',c:BLUE,t:'The vertebral artery (4th part) enters the skull through the foramen magnum and unites with its fellow at the lower border of the pons to form the basilar artery.\nBranches:\n1. Two posterior spinal arteries\n2. Anterior spinal artery\n3. Posterior inferior cerebellar artery\n4. Meningeal branches\n5. Medullary arteries'},
+ SCA:{name:'Superior Cerebellar Artery',abbr:'SCA',c:GRY,t:'Branch of the basilar near its upper border, just below the PCA. Supplies the superior surface of the cerebellum.'},
+ AICA:{name:'Anterior Inferior Cerebellar Artery',abbr:'AICA',c:GRY,t:'Branch of the basilar artery. Supplies the anterior portion of the inferior surface of the cerebellum.'},
+ PICA:{name:'Posterior Inferior Cerebellar Artery',abbr:'PICA',c:GRY,t:'Branch of the vertebral artery. Supplies the posterior portion of the inferior surface of the cerebellum and the lateral medulla.'},
+ OA:{name:'Ophthalmic Artery',abbr:'Ophthalmic',c:GRY,t:'First branch of the ICA after it leaves the cavernous sinus. Enters the orbit with the optic nerve and supplies the eye and orbital contents.'},
+ ACh:{name:'Anterior Choroidal Artery',abbr:'Ant. Choroidal',c:GRY,t:'Small branch of the ICA just before its termination. Passes backward to the choroid plexus of the inferior horn of the lateral ventricle; also supplies the optic tract and the posterior limb of the internal capsule.'},
+ PON:{name:'Pontine Arteries',abbr:'Pontine',c:GRY,t:'Several small branches from the basilar artery that supply the pons.'},
+ LAB:{name:'Internal Auditory (Labyrinthine) Artery',abbr:'Labyrinthine',c:GRY,t:'Branch of the basilar artery (may arise from the AICA). Enters the internal auditory meatus to supply the internal ear.'},
+ ASA:{name:'Anterior Spinal Artery',abbr:'Ant. Spinal',c:GRY,t:'Arises as two arteries, one from each vertebral artery, that unite with each other to form a single midline vessel descending on the front of the medulla and spinal cord.'},
+ PSA:{name:'Posterior Spinal Arteries',abbr:'Post. Spinal',c:GRY,t:'Two arteries (one each side) from the vertebral artery (or PICA), descending on the posterior surface of the spinal cord.'},
+ MEN:{name:'Meningeal Branches',abbr:'Meningeal',c:GRY,t:'Branches of the vertebral artery that supply the dura mater of the posterior cranial fossa.'},
+ MED:{name:'Medullary Arteries',abbr:'Medullary',c:GRY,t:'Small branches of the vertebral artery that supply the medulla.'},
+ COW:{name:'Circle of Willis',abbr:'Circulus arteriosus',c:YEL,t:'Circle of anastomosis between branches of the basilar and internal carotid arteries.\nSite: in the interpeduncular fossa.\nFormation:\n• Anteriorly: anterior communicating + anterior cerebral arteries\n• Posteriorly: basilar artery dividing into two posterior cerebral arteries\n• Laterally (each side): posterior communicating artery\nFunctional significance: provides alternative routes for collateral circulation if one of the major arteries forming the circle is blocked.\n\nDrag to rotate, scroll or pinch to zoom; click a vessel or label for details.'}
+};
+
+const VESSELS=[];
+const add=(k,s,pts,r,ring=false)=>VESSELS.push({k,s,pts,r,ring});
+
+both(s=>add('VA',s,[V(1.3*s,-7,-3.2),V(1.25*s,-5,-2.6),V(0.9*s,-3.4,-1.8),V(0.15*s,-2.5,-1.35)],.17));
+add('BA',0,[V(0,-2.55,-1.35),V(0,-1.5,-1.05),V(0,-0.4,-0.8),V(0,0.5,-0.65)],.2);
+both(s=>add('PICA',s,[V(1.0*s,-3.9,-2.0),V(1.9*s,-4.4,-2.6),V(2.6*s,-4.2,-3.8),V(2.9*s,-4.6,-5)],.08));
+both(s=>add('AICA',s,[V(0.1*s,-1.5,-1.05),V(1.3*s,-1.7,-1.4),V(2.5*s,-2.1,-2.3),V(3.2*s,-2.6,-3.1)],.08));
+both(s=>add('SCA',s,[V(0.1*s,0.15,-0.7),V(1.3*s,0.0,-0.9),V(2.5*s,-0.2,-1.8),V(3.1*s,-0.4,-3.0)],.09));
+both(s=>add('PCA',s,[V(0,0.5,-0.65),V(0.8*s,0.62,-0.55),V(1.55*s,0.72,-0.35)],.14,true));
+both(s=>add('PCA',s,[V(1.55*s,0.72,-0.35),V(2.5*s,0.85,-1.1),V(3.0*s,1.0,-2.8),V(2.6*s,1.2,-4.6),V(1.6*s,1.4,-5.8)],.13));
+both(s=>add('PComm',s,[V(1.55*s,0.72,-0.35),V(1.65*s,0.78,0.6),V(1.65*s,0.82,1.55)],.07,true));
+both(s=>add('ICA',s,[V(1.9*s,-6.5,0.4),V(1.9*s,-4.2,0.9),V(1.75*s,-2.4,0.7),V(1.7*s,-1.2,2.2),V(1.75*s,0.1,2.3),V(1.65*s,0.82,1.55)],.22,true));
+both(s=>add('OA',s,[V(1.72*s,0.15,2.25),V(1.9*s,0.35,3.2),V(2.1*s,0.5,4.4)],.06));
+both(s=>add('MCA',s,[V(1.65*s,0.82,1.55),V(2.8*s,1.0,1.65),V(4.2*s,1.3,1.4),V(5.1*s,2.1,0.9),V(5.6*s,3.3,0.2)],.17));
+both(s=>add('ACA',s,[V(1.65*s,0.82,1.55),V(1.1*s,0.95,2.3),V(0.32*s,1.05,2.85)],.12,true));
+add('AComm',0,[V(-0.32,1.05,2.85),V(0,1.07,2.9),V(0.32,1.05,2.85)],.07,true);
+both(s=>add('ACA',s,[V(0.32*s,1.05,2.85),V(0.3*s,1.8,3.9),V(0.28*s,3.4,4.4),V(0.26*s,5.0,3.4),V(0.24*s,6.0,1.2)],.11));
+
+both(s=>add('ACh',s,[V(1.66*s,0.7,1.35),V(2.3*s,0.9,0.3),V(2.8*s,1.1,-0.8),V(3.1*s,1.3,-1.8)],.05));
+[-2.1,-0.9,-0.2].forEach(y=>{const z=-0.65+(y-0.5)*0.226;both(s=>add('PON',s,[V(0.1*s,y,z),V(0.6*s,y-0.05,z-0.1),V(1.0*s,y-0.1,z-0.3)],.045))});
+both(s=>add('LAB',s,[V(0.1*s,-1.25,-1.0),V(1.0*s,-1.3,-1.1),V(2.0*s,-1.45,-1.3),V(2.6*s,-1.55,-1.6)],.04));
+both(s=>add('ASA',s,[V(0.6*s,-3.0,-1.6),V(0.3*s,-3.6,-1.5),V(0,-4.3,-1.45)],.045));
+add('ASA',0,[V(0,-4.3,-1.45),V(0,-5.6,-1.55),V(0,-7,-1.6)],.05);
+both(s=>add('PSA',s,[V(1.1*s,-4.3,-2.25),V(0.85*s,-5.2,-2.9),V(0.6*s,-7,-3.2)],.04));
+both(s=>add('MEN',s,[V(1.28*s,-5.4,-2.75),V(1.7*s,-5.6,-3.6),V(2.1*s,-5.3,-4.6)],.04));
+both(s=>add('MED',s,[V(1.05*s,-3.6,-1.95),V(0.6*s,-3.9,-2.3),V(0.35*s,-4.0,-2.5)],.035));
+
+const hint=document.getElementById('hint');
+if(!window.THREE||!THREE.OrbitControls){hint.textContent='Could not load the 3D library';throw 0}
+hint.remove();
+
+const wrap=document.getElementById('wrap');
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setClearColor(0x0b0f1a);
+wrap.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(40,1,0.1,200);
+const controls=new THREE.OrbitControls(cam,renderer.domElement);
+controls.enableDamping=true;controls.target.set(0,0,0);controls.minDistance=6;controls.maxDistance=45;
+controls.autoRotate=true;controls.autoRotateSpeed=1.2;
+
+scene.add(new THREE.HemisphereLight(0xdde6ff,0x1a1020,0.85));
+const dl=new THREE.DirectionalLight(0xffffff,0.9);dl.position.set(6,10,8);scene.add(dl);
+const dl2=new THREE.DirectionalLight(0x88aaff,0.4);dl2.position.set(-8,-6,-6);scene.add(dl2);
+
+const group=new THREE.Group();scene.add(group);
+const meshes=[];
+for(const v of VESSELS){
+  const curve=new THREE.CatmullRomCurve3(v.pts);
+  const geo=new THREE.TubeGeometry(curve,Math.max(24,v.pts.length*16),v.r,16,false);
+  const mat=new THREE.MeshStandardMaterial({color:INFO[v.k].c,roughness:.35,metalness:.1,transparent:true,opacity:1});
+  const m=new THREE.Mesh(geo,mat);m.userData=v;group.add(m);meshes.push(m);
+  for(const p of [v.pts[0],v.pts[v.pts.length-1]]){
+    const c=new THREE.Mesh(new THREE.SphereGeometry(v.r,16,12),mat);c.position.copy(p);c.userData=v;group.add(c);meshes.push(c);
+  }
+  v.mid=curve.getPoint(.55);v.mat=mat;
+}
+
+const brainMat=new THREE.MeshStandardMaterial({color:0xf2c4c4,transparent:true,opacity:.12,depthWrite:false,roughness:.9});
+const brain=new THREE.Group();
+const hemi=new THREE.Mesh(new THREE.SphereGeometry(1,48,32),brainMat);hemi.scale.set(6.6,4.6,8.2);hemi.position.set(0,3.6,-0.6);brain.add(hemi);
+const stem=new THREE.Mesh(new THREE.CylinderGeometry(1.1,0.8,6,24),brainMat);stem.position.set(0,-3.5,-2.2);stem.rotation.x=-0.25;brain.add(stem);
+const cb=new THREE.Mesh(new THREE.SphereGeometry(1,32,24),brainMat);cb.scale.set(4,1.8,2.6);cb.position.set(0,-2.6,-5);brain.add(cb);
+brain.visible=false;scene.add(brain);
+
+const LBL=[
+ ['ICA',1,V(2.1,-3.6,0.9)],['ICA',-1,V(-2.1,-3.6,0.9)],['MCA',1,null],['MCA',-1,null],
+ ['ACA',0,V(0,3.6,4.6)],['AComm',0,null],['PComm',1,null],['PComm',-1,null],
+ ['PCA',1,V(3.1,1.0,-2.8)],['PCA',-1,V(-3.1,1.0,-2.8)],['BA',0,null],['VA',1,null],['VA',-1,null],
+ ['SCA',1,null],['AICA',1,null],['PICA',1,null],['OA',1,V(2.2,0.5,4.6)],
+ ['ACh',-1,V(-3.2,1.4,-1.9)],['PON',-1,V(-1.15,-2.3,-1.6)],['LAB',-1,V(-2.8,-1.5,-1.6)],['ASA',0,V(0,-6.4,-1.6)],['PSA',-1,V(-0.6,-6.6,-3.2)],['MEN',-1,V(-2.3,-5.3,-4.7)],['MED',-1,V(-0.3,-4.0,-2.6)]
+];
+const labelBox=document.getElementById('labels');
+const labels=LBL.map(([k,s,p])=>{
+  const v=VESSELS.find(x=>x.k===k&&(x.s===s||s===0));
+  const el=document.createElement('button');el.className='lbl';el.textContent=INFO[k].abbr;el.onclick=()=>select(k);labelBox.appendChild(el);
+  return {el,pos:p||v.mid,k};
+});
+
+let showL=true,ringOnly=false,selected=null;
+const $=i=>document.getElementById(i);
+const tog=(b,v)=>b.setAttribute('aria-pressed',v);
+function paint(){
+  for(const v of VESSELS){
+    let o=1;
+    if(ringOnly&&!v.ring)o=.08;
+    if(selected&&v.k!==selected)o=Math.min(o,.25);
+    v.mat.opacity=o;v.mat.depthWrite=o>.5;
+    v.mat.emissive.setHex(selected===v.k?0x331111:0x000000);
+  }
+  for(const l of labels)l.el.style.display=showL?'':'none';
+}
+function showCOW(){const d=INFO.COW;$('iName').textContent=d.name;$('iEn').textContent=d.abbr;$('iTxt').textContent=d.t;$('iDot').style.background='#ffd166';}
+function select(k){
+  selected=k;const d=INFO[k];
+  $('iName').textContent=d.name;$('iEn').textContent=d.abbr;$('iTxt').textContent=d.t;
+  $('iDot').style.background='#'+d.c.toString(16).padStart(6,'0');
+  paint();
+}
+$('bLbl').onclick=e=>{showL=!showL;tog(e.currentTarget,showL);paint()};
+$('bBrain').onclick=e=>{brain.visible=!brain.visible;tog(e.currentTarget,brain.visible)};
+$('bRing').onclick=e=>{ringOnly=!ringOnly;tog(e.currentTarget,ringOnly);paint()};
+$('bRot').onclick=e=>{controls.autoRotate=!controls.autoRotate;tog(e.currentTarget,controls.autoRotate)};
+const home=()=>{cam.position.set(14,9,16);controls.target.set(0,0,0);};
+$('bReset').onclick=()=>{home();selected=null;ringOnly=false;tog($('bRing'),false);paint();
+  showCOW();};
+$('bBottom').onclick=()=>{controls.autoRotate=false;tog($('bRot'),false);cam.position.set(0,-20,1.5);controls.target.set(0,0,0);};
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){controls.autoRotate=false;tog($('bRot'),false)}
+
+const ray=new THREE.Raycaster(),mouse=new THREE.Vector2();let down=null;
+renderer.domElement.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
+renderer.domElement.addEventListener('pointerup',e=>{
+  if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return;
+  const r=renderer.domElement.getBoundingClientRect();
+  mouse.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
+  ray.setFromCamera(mouse,cam);
+  const hit=ray.intersectObjects(meshes).find(h=>h.object.material.opacity>.2||!ringOnly);
+  if(hit)select(hit.object.userData.k);
+});
+
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h);cam.aspect=w/h;
+  cam.fov=w<700?55:40;cam.updateProjectionMatrix();}
+addEventListener('resize',resize);resize();home();paint();showCOW();
+
+const tmp=new THREE.Vector3();
+function loop(){
+  requestAnimationFrame(loop);controls.update();renderer.render(scene,cam);
+  if(showL){for(const l of labels){tmp.copy(l.pos).project(cam);
+    const vis=tmp.z<1&&(!ringOnly||VESSELS.some(v=>v.k===l.k&&v.ring));
+    l.el.style.display=vis?'':'none';
+    l.el.style.left=((tmp.x+1)/2*innerWidth)+'px';l.el.style.top=((1-tmp.y)/2*innerHeight)+'px';}}
+}
+loop();
+}
+</script>
+</body>
+</html>
